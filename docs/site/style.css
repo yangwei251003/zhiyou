@@ -275,3 +275,92 @@ a:focus-visible {
     scroll-behavior: auto;
   }
 }
+
+#evidence .context {
+  line-height: 1.8;
+  max-width: 56em;
+  color: #445950;
+}
+#levels {
+  display: flex;
+  margin-top: 28px;
+  border-bottom: 2px solid #17483a;
+  gap: 2px;
+}
+#evidence button {
+  background: #e8eee6;
+  color: #153e36;
+  padding: 14px 20px;
+  border: 0;
+  font-size: 15px;
+  min-height: 46px;
+  cursor: pointer;
+}
+#levels button[aria-pressed='true'] {
+  background: #17483a;
+  color: white;
+}
+#desk {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  line-height: 1.8;
+}
+#desk > div {
+  padding: clamp(20px, 3vw, 44px);
+}
+#desk .paper {
+  background: #efeee6;
+}
+#desk .draft {
+  background: #143a34;
+  color: #f4f6f1;
+}
+#desk h3 {
+  margin: 16px 0 0;
+}
+#desk small {
+  font-size: 14px;
+  font-weight: 600;
+}
+#desk .draft small {
+  color: #ffcf80;
+}
+#desk blockquote {
+  margin: 16px 0;
+  font-size: clamp(20px, 2vw, 28px);
+}
+#desk p {
+  font-size: 15px;
+}
+#desk #download {
+  margin-top: 12px;
+  background: transparent;
+  color: white;
+  border: 1px solid #ffffff80;
+}
+#compare b {
+  float: right;
+}
+#compare span {
+  display: block;
+  background: #397769;
+  height: 8px;
+  margin-bottom: 10px;
+}
+#compare div + div span {
+  width: 75%;
+  background: #ac5b30;
+}
+@media (max-width: 900px) {
+  #levels button {
+    font-size: 13px;
+    padding: 9px 6px;
+    flex: 1;
+  }
+  #desk {
+    grid-template-columns: 1fr;
+  }
+  #evidence h2 {
+    font-size: 26px;
+  }
+}

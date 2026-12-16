@@ -24,12 +24,47 @@
             <span>Electron</span><span>React</span><span>TypeScript</span><span>本地优先</span
             ><span>MIT</span>
           </div>
-          <a class="primary" href="#start">从源码运行 <span>↓</span></a>
+          <a class="primary" href="#evidence">试一条简历数字 <span>↓</span></a
+          >　<a href="#start">运行源码</a>
         </div>
         <figure>
           <img src="assets/product.png" alt="BossHunter Next真实界面截图" />
           <figcaption>真实项目界面 · 具体运行范围见下方说明</figcaption>
         </figure>
+      </section>
+      <section id="evidence" aria-labelledby="evidenceTitle">
+        <p class="eyebrow">EVIDENCE / 合成案例</p>
+        <h2 id="evidenceTitle">这 25% 能写进简历吗？</h2>
+        <p class="context">
+          已确认你参与了工单分流。原稿写着「我独立将平均处理时长缩短了
+          25%」。切换手头的材料，看看哪些话有依据。
+        </p>
+        <div id="levels" aria-label="选择证据" role="group">
+          <button type="button" aria-pressed="true">01　只有口述</button>
+          <button type="button" aria-pressed="false">02　有团队报表</button>
+          <button type="button" aria-pressed="false">03　已核验本人记录</button>
+        </div>
+        <div id="desk" aria-live="polite" aria-atomic="true">
+          <div class="paper">
+            <small>手头证据</small>
+            <h3 id="docName"></h3>
+            <p id="documentNote"></p>
+            <div id="compare" hidden>
+              <div>调整前 <b>40 分钟</b><span></span></div>
+              <div>调整后 <b>30 分钟</b><span></span></div>
+              <p>同口径两周均值　(40 − 30) ÷ 40 = 25%</p>
+            </div>
+          </div>
+          <div class="draft">
+            <small id="verdict"></small>
+            <blockquote id="finalLine"></blockquote>
+            <p id="reason"></p>
+            <button id="download">下载本次核对单 ↓</button>
+          </div>
+        </div>
+        <p class="context">
+          本页用固定案例演示证据取舍。所有操作都在浏览器中完成，不读取个人文件，也不调用桌面端或模型。
+        </p>
       </section>
       <section id="features">
         <div class="section-head">
@@ -112,5 +147,6 @@ pnpm test:e2e"
     </footer>
     <script src="data.js"></script>
     <script src="site.js"></script>
+    <script src="evidence.js"></script>
   </body>
 </html>
