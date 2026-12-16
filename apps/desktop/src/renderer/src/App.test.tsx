@@ -415,3 +415,74 @@ describe('desktop app semantics', () => {
     )
   })
 })
+
+it('requires renewed confirmation after editing a scanned excerpt', async () => {
+  const user = userEvent.setup()
+  vi.mocked(desktopApi.career.initialize).mockResolvedValueOnce({
+    ok: true,
+    value: personalSnapshot,
+  })
+  vi.mocked(desktopApi.career.importEvidence).mockResolvedValueOnce({
+    ok: true,
+    value: {
+      items: [
+        {
+          name: '扫描.pdf',
+          status: 'needs_ocr',
+          message: '扫描件',
+          documentId: null,
+          pendingScan: { id: 'scan-id', maxPage: 3 },
+          characterCount: 0,
+          fragmentCount: 0,
+        },
+      ],
+      snapshot: personalSnapshot,
+    },
+  })
+  renderApp()
+  await screen.findByRole('heading', { name: '先建立可信的职业事实，再开始写简历' })
+  await user.type(screen.getByRole('textbox', { name: /怎么称呼你/ }), '小林')
+  await user.type(screen.getByRole('textbox', { name: /当前目标岗位/ }), '产品经理')
+  await user.click(screen.getByRole('button', { name: '创建个人加密工作区' }))
+  await screen.findByText('小林的个人加密工作区')
+  await user.click(screen.getByRole('button', { name: '选择资料' }))
+  await user.click(await screen.findByRole('button', { name: '手录摘录' }))
+  const save = screen.getByRole('button', { name: '保存原件和摘录' })
+  const page = screen.getByRole('spinbutton', { name: /原件页码/ })
+  await user.type(screen.getByRole('textbox', { name: /手录原文/ }), '凭证')
+  expect(save).toBeDisabled()
+  const confirm = screen.getByRole('checkbox', { name: /核对页码和摘录/ })
+  await user.click(confirm)
+  expect(save).toBeEnabled()
+  await user.clear(page)
+  await user.type(page, '2')
+  expect(save).toBeDisabled()
+  await user.click(confirm)
+  vi.mocked(desktopApi.career.importEvidence).mockResolvedValueOnce({
+    ok: true,
+    value: {
+      items: [
+        {
+          name: '扫描.pdf',
+          status: 'imported',
+          documentId: 'document-scan',
+          characterCount: 2,
+          fragmentCount: 1,
+          message: '已保存原件与手录摘录',
+        },
+      ],
+      snapshot: personalSnapshot,
+    },
+  })
+  await user.click(save)
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '手录摘录' })).not.toBeInTheDocument(),
+  )
+  expect(desktopApi.career.importEvidence).toHaveBeenLastCalledWith({
+    scanId: 'scan-id',
+    page: 2,
+    text: '凭证',
+    confirmed: true,
+  })
+  expect(desktopApi.career.extractFacts).not.toHaveBeenCalled()
+})

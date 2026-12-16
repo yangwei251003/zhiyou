@@ -9,6 +9,7 @@ import {
   type ExportResumeInput,
   type ExtractFactsInput,
   type InitializeCareerInput,
+  type ManualExcerptInput,
   type InterviewInput,
   type UpdateFactPermissionsInput,
 } from '../shared/contracts'
@@ -32,7 +33,8 @@ const desktopApi: DesktopApi = Object.freeze({
     snapshot: () => ipcRenderer.invoke(IPC_CHANNELS.careerSnapshot),
     initialize: (input: InitializeCareerInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.careerInitialize, input),
-    importEvidence: () => ipcRenderer.invoke(IPC_CHANNELS.careerImportEvidence),
+    importEvidence: (input?: ManualExcerptInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.careerImportEvidence, input),
     extractFacts: (input: ExtractFactsInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.careerExtractFacts, input),
     acceptProposal: (input: AcceptProposalInput) =>

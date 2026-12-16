@@ -27,6 +27,7 @@ import type {
   ExportCareerVaultResult,
   ExtractFactsInput,
   ImportEvidenceResult,
+  ManualExcerptInput,
   InitializeCareerInput,
   InterviewInput,
   InterviewResult,
@@ -67,7 +68,7 @@ interface RealCareerStoreValue {
   clearError: () => void
   refreshSnapshot: () => Promise<DesktopResult<CareerSnapshot>>
   initialize: (input: InitializeCareerInput) => Promise<DesktopResult<CareerSnapshot>>
-  importEvidence: () => Promise<DesktopResult<ImportEvidenceResult>>
+  importEvidence: (input?: ManualExcerptInput) => Promise<DesktopResult<ImportEvidenceResult>>
   extractFacts: (input: ExtractFactsInput) => Promise<DesktopResult<CareerSnapshot>>
   acceptProposal: (input: AcceptProposalInput) => Promise<DesktopResult<CareerSnapshot>>
   updateFactPermissions: (
@@ -216,17 +217,30 @@ export function RealCareerStoreProvider({ children }: PropsWithChildren) {
     [execute],
   )
 
-  const importEvidence = useCallback(async () => {
-    const api = window.bossHunter?.career
-    const result = await execute(
-      'import',
-      () =>
-        api ? api.importEvidence() : Promise.resolve(bridgeUnavailable<ImportEvidenceResult>()),
-      (value) => value.snapshot,
-    )
-    if (result.ok) setImportReport(result.value.items)
-    return result
-  }, [execute])
+  const importEvidence = useCallback(
+    async (input?: ManualExcerptInput) => {
+      const api = window.bossHunter?.career
+      const result = await execute(
+        'import',
+        () =>
+          api
+            ? api.importEvidence(input)
+            : Promise.resolve(bridgeUnavailable<ImportEvidenceResult>()),
+        (value) => value.snapshot,
+      )
+      if (result.ok && result.value.items.length) {
+        const [saved] = result.value.items
+        if (!input) setImportReport(result.value.items)
+        else if (saved?.status === 'imported') {
+          setImportReport((previous) =>
+            previous.map((item) => (item.pendingScan?.id === input.scanId ? saved : item)),
+          )
+        }
+      }
+      return result
+    },
+    [execute],
+  )
 
   const extractFacts = useCallback(
     (input: ExtractFactsInput) => {

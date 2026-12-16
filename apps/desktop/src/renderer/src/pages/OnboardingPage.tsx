@@ -1,3 +1,4 @@
+import { ManualExcerpt } from '../components/ManualExcerpt'
 import {
   Check,
   CircleAlert,
@@ -251,7 +252,11 @@ export function OnboardingPage() {
               <div className="import-result-stack" role="status">
                 <ul className="import-report" aria-label="最近导入结果">
                   {realCareer.importReport.map((item) => (
-                    <li key={`${item.name}-${item.documentId ?? item.message}`}>
+                    <li
+                      key={
+                        item.pendingScan?.id ?? `${item.name}-${item.documentId ?? item.message}`
+                      }
+                    >
                       <span>
                         <strong>{item.name}</strong>
                         <small>
@@ -275,13 +280,16 @@ export function OnboardingPage() {
                             ? '需要 OCR'
                             : '已拒绝'}
                       </StatusBadge>
+                      <ManualExcerpt item={item} />
                     </li>
                   ))}
                 </ul>
                 <div className={memoryOnly ? 'notice notice--danger' : 'notice'}>
                   {memoryOnly
                     ? '资料只保留在本次运行的临时内存工作区，尚未发送给 AI；退出后会丢失。'
-                    : '资料已写入个人职业库，尚未发送给 AI。'}
+                    : realCareer.importReport.some((item) => item.status === 'imported')
+                      ? '资料已写入个人职业库，尚未发送给 AI。'
+                      : '未导入的资料尚未保存，也未发送给 AI。'}
                 </div>
               </div>
             ) : null}

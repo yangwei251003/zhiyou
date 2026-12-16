@@ -41,7 +41,12 @@ import {
   type SourceLocator,
   type Workspace,
 } from '@bosshunter/domain'
-import { IngestError } from '@bosshunter/ingest'
+import {
+  DEFAULT_INGEST_LIMITS,
+  IngestError,
+  validateIngestInput,
+  sha256Bytes,
+} from '@bosshunter/ingest'
 import { resumeDocumentSchema, toAtsText, type ResumeDocument } from '@bosshunter/resume'
 import { Aes256GcmCodec, SingleWriterStorage, type SensitiveFieldCodec } from '@bosshunter/storage'
 import { app, dialog, safeStorage } from 'electron'
@@ -64,6 +69,7 @@ import type {
   ExportResumeResult,
   ImportEvidenceResult,
   ImportedEvidenceItem,
+  ManualExcerptInput,
   InterviewResult,
   ResumeDraftSummary,
 } from '../shared/contracts'
@@ -98,6 +104,23 @@ const initializeSchema = z
     location: z.string().trim().min(1).max(240).optional(),
   })
   .strict()
+
+const MANUAL_SECTION = '人工摘录（已核对原件）'
+const manualSchema = z
+  .object({
+    scanId: z.string().uuid(),
+    page: z.number().int().min(1).max(DEFAULT_INGEST_LIMITS.maxPages),
+    text: z.string().trim().min(1).max(4000),
+    confirmed: z.literal(true),
+  })
+  .strict()
+
+interface PendingScan {
+  filePath: string
+  hash: string
+  workspaceId: string
+  pageCount?: number
+}
 
 const extractSchema = z.object({ documentId: z.string().min(1).max(128) }).strict()
 
@@ -247,6 +270,31 @@ function timestampFromEpoch(value: number | undefined): string | null {
   return new Date(milliseconds).toISOString()
 }
 
+function manualDocument(
+  selection: { fileName: string; bytes: Buffer; sourcePath: string; allowedRoot: string },
+  input: ManualExcerptInput,
+  scan: PendingScan,
+) {
+  const original = validateIngestInput(selection)
+  if (original.contentHash !== scan.hash) {
+    throw new IngestError('MAGIC_MISMATCH', 'Selected scan changed before confirmation')
+  }
+  return {
+    fileName: original.safeFileName,
+    mimeType: original.mimeType,
+    contentHash: original.contentHash,
+    fragments: [
+      {
+        id: randomUUID(),
+        ordinal: 0,
+        page: input.page,
+        content: input.text,
+        contentHash: sha256Text(input.text),
+      },
+    ],
+  }
+}
+
 function sourceKind(name: string): SourceDocument['kind'] {
   const normalized = name.toLocaleLowerCase()
   if (/简历|resume|cv/u.test(normalized)) return 'resume'
@@ -312,6 +360,8 @@ function resumeContentSha256(document: ResumeDocument): string {
 export class CareerBackend {
   readonly #runtime = new CodexAppServerRuntime({ clientVersion: app.getVersion() })
   readonly #drafts = new Map<string, StoredDraft>()
+  // The renderer never receives or supplies paths. Expire selections on reimport or close.
+  readonly #pendingScans = new Map<string, PendingScan>()
   readonly #memoryBlobs = new Map<string, Uint8Array>()
   #statePromise: Promise<BackendState> | null = null
   #operationTail: Promise<void> = Promise.resolve()
@@ -342,10 +392,33 @@ export class CareerBackend {
     })
   }
 
-  importEvidence(): Promise<DesktopResult<ImportEvidenceResult>> {
+  importEvidence(inputValue?: unknown): Promise<DesktopResult<ImportEvidenceResult>> {
     return this.#serialize(async () => {
       const state = await this.#state()
       const workspace = this.#requireWorkspace(state)
+      if (inputValue !== undefined) {
+        const parsed = manualSchema.safeParse(inputValue)
+        if (!parsed.success) {
+          throw new ApplicationError('INVALID_INPUT', 'Invalid manual excerpt', {
+            userMessage: '请核对摘录、确认选项和有效页码。',
+          })
+        }
+        const input = parsed.data
+        const scan = this.#pendingScans.get(input.scanId)
+        if (!scan || scan.workspaceId !== workspace.id) {
+          throw new ApplicationError('NOT_FOUND', 'Scan selection expired', {
+            userMessage: '原件选择已失效，请重新选择资料。',
+          })
+        }
+        if (scan.pageCount !== undefined && input.page > scan.pageCount) {
+          throw new ApplicationError('CONFLICT', 'Page outside document', {
+            userMessage: '页码超出原件范围，请重新核对。',
+          })
+        }
+        const item = await this.#importOne(state, workspace, scan.filePath, { input, scan })
+        if (item.status === 'imported') this.#pendingScans.delete(input.scanId)
+        return { items: [item], snapshot: this.#snapshot(state) }
+      }
       const e2ePaths = this.#e2eImportPaths()
       const selection =
         e2ePaths === null
@@ -364,6 +437,7 @@ export class CareerBackend {
         return { items: [], snapshot: this.#snapshot(state) }
       }
 
+      this.#pendingScans.clear()
       const items: ImportedEvidenceItem[] = []
       for (const filePath of selection.filePaths) {
         items.push(await this.#importOne(state, workspace, filePath))
@@ -948,6 +1022,7 @@ export class CareerBackend {
       state.storage.close()
       this.#statePromise = null
       this.#drafts.clear()
+      this.#pendingScans.clear()
       this.#memoryBlobs.clear()
       let cleanupPending = false
 
@@ -1116,6 +1191,7 @@ export class CareerBackend {
       if (this.#statePromise !== null) (await this.#statePromise).storage.close()
       this.#statePromise = null
       this.#drafts.clear()
+      this.#pendingScans.clear()
       this.#memoryBlobs.clear()
     })()
     return this.#closePromise
@@ -1271,6 +1347,7 @@ export class CareerBackend {
     state: BackendState,
     workspace: Workspace,
     filePath: string,
+    manual?: { input: ManualExcerptInput; scan: PendingScan },
   ): Promise<ImportedEvidenceItem> {
     const name = basename(filePath)
     let stagedBlobPath: string | null = null
@@ -1278,16 +1355,37 @@ export class CareerBackend {
     let importCommitted = false
     try {
       const bytes = await this.#readSelectedFile(filePath)
-      const parsedDocument = await parseDocumentInWorker({
+      const selection = {
         fileName: name,
         bytes,
         sourcePath: filePath,
         allowedRoot: dirname(filePath),
-      })
+      }
+      let pendingScan: ImportedEvidenceItem['pendingScan']
+      // Only the isolated parser can identify an original eligible for manual transcription.
+      const parsedDocument = manual
+        ? manualDocument(selection, manual.input, manual.scan)
+        : await parseDocumentInWorker(selection).catch((error: unknown) => {
+            if (!(error instanceof IngestError) || error.code !== 'OCR_REQUIRED') throw error
+            const count = /\.(?:png|jpe?g)$/iu.test(name) ? 1 : error.details.pageCount
+            const pageCount =
+              typeof count === 'number' && Number.isInteger(count) && count > 0 ? count : undefined
+            const id = randomUUID()
+            this.#pendingScans.set(id, {
+              filePath,
+              workspaceId: workspace.id,
+              hash: sha256Bytes(bytes),
+              ...(pageCount === undefined ? {} : { pageCount }),
+            })
+            pendingScan = { id, maxPage: pageCount ?? DEFAULT_INGEST_LIMITS.maxPages }
+            return null
+          })
+      const contentHash = parsedDocument?.contentHash ?? sha256Bytes(bytes)
       const existing = state.storage
         .list('source_document', workspace.id)
-        .find((document) => document.sha256 === parsedDocument.contentHash)
+        .find((document) => document.sha256 === contentHash)
       if (existing !== undefined) {
+        if (pendingScan) this.#pendingScans.delete(pendingScan.id)
         const fragments = state.storage
           .list('document_fragment', workspace.id)
           .filter((fragment) => fragment.documentId === existing.id)
@@ -1297,10 +1395,23 @@ export class CareerBackend {
           documentId: existing.id,
           fragmentCount: fragments.length,
           characterCount: fragments.reduce((total, fragment) => total + fragment.text.length, 0),
-          message: '相同内容已经在职业档案中，没有重复保存。',
+          message: manual
+            ? '原件已在职业档案中，保留原有内容，本次摘录未写入。'
+            : '相同内容已经在职业档案中，没有重复保存。',
         }
       }
 
+      if (!parsedDocument) {
+        return {
+          name,
+          status: 'needs_ocr',
+          documentId: null,
+          fragmentCount: 0,
+          characterCount: 0,
+          ...(pendingScan ? { pendingScan } : {}),
+          message: '未提取到完整文字，原件尚未保存。可核对页码后手录一段原文。',
+        }
+      }
       const now = new Date().toISOString()
       const documentId = randomUUID()
       const storageKey =
@@ -1323,10 +1434,16 @@ export class CareerBackend {
         sha256: parsedDocument.contentHash,
         encryptedStorageKey: storageKey,
         status: 'review',
-        requiresOcr: false,
+        requiresOcr: manual !== undefined,
         importedAt: now,
         updatedAt: now,
-        ...(pages.length === 0 ? {} : { pageCount: Math.max(...pages) }),
+        ...(manual
+          ? manual.scan.pageCount
+            ? { pageCount: manual.scan.pageCount }
+            : {}
+          : pages.length === 0
+            ? {}
+            : { pageCount: Math.max(...pages) }),
       }
       const fragments = parsedDocument.fragments.map((fragment) => ({
         id: fragment.id,
@@ -1334,6 +1451,7 @@ export class CareerBackend {
         documentId,
         ordinal: fragment.ordinal,
         ...(fragment.page === null ? {} : { page: fragment.page }),
+        ...(manual ? { section: MANUAL_SECTION } : {}),
         text: fragment.content,
         sha256: fragment.contentHash,
         createdAt: now,
@@ -1382,8 +1500,9 @@ export class CareerBackend {
         documentId,
         fragmentCount: fragments.length,
         characterCount: fragments.reduce((total, fragment) => total + fragment.text.length, 0),
-        message:
-          state.persistenceMode === 'encrypted'
+        message: manual
+          ? '已保存原件与手录摘录，仍需 OCR。未核验事实，也未发送给 AI。'
+          : state.persistenceMode === 'encrypted'
             ? '已在本机解析并加密保存；尚未发送给 AI。'
             : '已在本次运行的临时内存中解析；尚未发送给 AI，退出应用后会丢失。',
       }
@@ -1399,7 +1518,11 @@ export class CareerBackend {
         documentId: null,
         fragmentCount: 0,
         characterCount: 0,
-        message: normalized === null ? '资料导入失败，未写入职业档案。' : ingestMessage(normalized),
+        message: manual
+          ? '无法保存摘录，请检查原件是否已移动或变化，重新选择资料后再试。'
+          : normalized === null
+            ? '资料导入失败，未写入职业档案。'
+            : ingestMessage(normalized),
       }
     }
   }
@@ -1493,7 +1616,9 @@ export class CareerBackend {
         const documentFragments = fragments.filter(
           (fragment) => fragment.documentId === document.id,
         )
+        const manual = documentFragments.find((fragment) => fragment.section === MANUAL_SECTION)
         return {
+          ...(manual?.page ? { manualExcerpt: { page: manual.page, text: manual.text } } : {}),
           id: document.id,
           name: document.originalName,
           kind: document.kind,

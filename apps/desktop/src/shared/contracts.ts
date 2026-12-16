@@ -71,6 +71,7 @@ export interface CareerSourceSummary {
   size: number
   status: string
   requiresOcr: boolean
+  manualExcerpt?: { page: number; text: string }
   importedAt: string
   fragmentCount: number
   characterCount: number
@@ -181,7 +182,15 @@ export interface InitializeCareerInput {
   location?: string
 }
 
+export interface ManualExcerptInput {
+  scanId: string
+  page: number
+  text: string
+  confirmed: true
+}
+
 export interface ImportedEvidenceItem {
+  pendingScan?: { id: string; maxPage: number }
   name: string
   status: 'imported' | 'needs_ocr' | 'rejected'
   documentId: string | null
@@ -330,7 +339,7 @@ export interface DesktopApi {
   career: {
     snapshot: () => Promise<DesktopResult<CareerSnapshot>>
     initialize: (input: InitializeCareerInput) => Promise<DesktopResult<CareerSnapshot>>
-    importEvidence: () => Promise<DesktopResult<ImportEvidenceResult>>
+    importEvidence: (input?: ManualExcerptInput) => Promise<DesktopResult<ImportEvidenceResult>>
     extractFacts: (input: ExtractFactsInput) => Promise<DesktopResult<CareerSnapshot>>
     acceptProposal: (input: AcceptProposalInput) => Promise<DesktopResult<CareerSnapshot>>
     updateFactPermissions: (

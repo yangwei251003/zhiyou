@@ -1,3 +1,4 @@
+import { ManualExcerpt } from '../components/ManualExcerpt'
 import { Database, FilePlus2, FileSearch, FileText, ShieldCheck, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { CareerSourceSummary } from '../../../shared/contracts'
@@ -133,12 +134,12 @@ export function RealProfilePage() {
           <div className="section-heading">
             <div>
               <h2 id="import-report-title">最近导入结果</h2>
-              <p>拒绝或需要 OCR 的资料不会被当作可用文本。</p>
+              <p>扫描件仅保留你核对后手录的文字，不会自动识别或核验事实。</p>
             </div>
           </div>
           <ul className="import-report">
             {realCareer.importReport.map((item) => (
-              <li key={`${item.name}-${item.documentId ?? item.message}`}>
+              <li key={item.pendingScan?.id ?? `${item.name}-${item.documentId ?? item.message}`}>
                 <span>
                   <strong>{item.name}</strong>
                   <small>
@@ -162,6 +163,7 @@ export function RealProfilePage() {
                       ? '需要 OCR'
                       : '已拒绝'}
                 </StatusBadge>
+                <ManualExcerpt item={item} />
               </li>
             ))}
           </ul>
@@ -205,13 +207,31 @@ export function RealProfilePage() {
                   <dd>{selectedSource.characterCount.toLocaleString('zh-CN')} 字</dd>
                 </div>
               </dl>
+              {selectedSource.manualExcerpt && (
+                <div>
+                  <h3>
+                    {selectedSource.name} · 第 {selectedSource.manualExcerpt.page} 页 · 手录
+                  </h3>
+                  <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {selectedSource.manualExcerpt.text}
+                  </p>
+                  <small>原件仍待 OCR。手录原文不等于已核验事实。</small>
+                </div>
+              )}
               <Button
                 variant="secondary"
-                disabled={selectedSource.requiresOcr || realCareer.busy === 'extract'}
+                disabled={
+                  (selectedSource.requiresOcr && !selectedSource.manualExcerpt) ||
+                  realCareer.busy === 'extract'
+                }
                 onClick={() => setExtractConsentOpen(true)}
               >
                 <Sparkles aria-hidden="true" size={17} />
-                {selectedSource.requiresOcr ? '先完成 OCR' : '提取候选事实'}
+                {selectedSource.manualExcerpt
+                  ? '仅从摘录提取候选事实'
+                  : selectedSource.requiresOcr
+                    ? '先完成 OCR'
+                    : '提取候选事实'}
               </Button>
             </div>
           ) : null}

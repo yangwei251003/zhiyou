@@ -86,9 +86,9 @@ function registerIpcHandlers(): void {
     assertTrustedIpcSender(event)
     return careerBackend.initialize(input)
   })
-  ipcMain.handle(IPC_CHANNELS.careerImportEvidence, (event) => {
+  ipcMain.handle(IPC_CHANNELS.careerImportEvidence, (event, input: unknown) => {
     assertTrustedIpcSender(event)
-    return careerBackend.importEvidence()
+    return careerBackend.importEvidence(input)
   })
   ipcMain.handle(IPC_CHANNELS.careerExtractFacts, (event, input) => {
     assertTrustedIpcSender(event)
