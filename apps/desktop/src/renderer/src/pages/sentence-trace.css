@@ -1,0 +1,50 @@
+.sentence-trace {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.trace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sentence-trace p {
+  margin: 4px 0;
+  color: var(--ink-soft);
+}
+.sentence-trace button {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  border-radius: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+  white-space: normal;
+}
+.sentence-trace button[aria-pressed='true'] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+.sentence-trace button span {
+  display: block;
+  font-size: 13px;
+  color: var(--success);
+}
+.sentence-trace button span[data-blocked='true'] {
+  color: var(--danger);
+}
+.sentence-trace section {
+  padding: 16px;
+  background: var(--surface-subtle);
+  border-radius: 14px;
+}
+.sentence-trace section button {
+  margin-top: 12px;
+  color: var(--brand);
+}

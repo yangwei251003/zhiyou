@@ -153,6 +153,8 @@ export interface ResumeDraftSummary {
       id: string
       text: string
       revisionId: string
+      evidenceFactId?: string
+      sourceCount?: number
       originalText: string | null
       rationale: string | null
       reviewRequired: boolean

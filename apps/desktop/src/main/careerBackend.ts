@@ -1746,6 +1746,8 @@ export class CareerBackend {
             id: claim.id,
             text: claim.text,
             revisionId,
+            ...(revision ? { evidenceFactId: revision.factId } : {}),
+            sourceCount: claim.evidenceRevisionIds.length,
             originalText:
               revision !== undefined && revision.claim !== claim.text ? revision.claim : null,
             rationale: draft.tailoringRationales[revisionId] ?? null,

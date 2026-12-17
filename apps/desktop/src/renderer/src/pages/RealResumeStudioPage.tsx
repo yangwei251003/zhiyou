@@ -1,3 +1,4 @@
+import { SentenceTrace, reviewIssues, provenance } from './SentenceTrace'
 import { Download, Eye, FileText, FileWarning, PanelRightOpen, ShieldCheck } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { ResumeDraftSummary } from '../../../shared/contracts'
@@ -37,7 +38,7 @@ export function RealResumeStudioPage() {
   const [template, setTemplate] = useState<keyof typeof templateLabels>('ats_single_column')
   const [draftVersionId, setDraftVersionId] = useState(snapshot?.resumeDrafts[0]?.versionId ?? '')
   const [selectedClaimId, setSelectedClaimId] = useState('')
-  const [previewMode, setPreviewMode] = useState<'recruiter' | 'ats'>('recruiter')
+  const [previewMode, setPreviewMode] = useState<'recruiter' | 'ats' | 'trace'>('recruiter')
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [buildConsentOpen, setBuildConsentOpen] = useState(false)
   const [lastExport, setLastExport] = useState<string | null>(null)
@@ -47,6 +48,7 @@ export function RealResumeStudioPage() {
     snapshot?.resumeDrafts.find((draft) => draft.versionId === draftVersionId) ??
     snapshot?.resumeDrafts.find((draft) => draft.jobId === jobId) ??
     null
+  const issues = selectedDraft ? reviewIssues(selectedDraft, snapshot?.facts ?? []) : []
   const claims = selectedDraft?.sections.flatMap((section) => section.claims) ?? []
   const selectedClaim = claims.find((claim) => claim.id === selectedClaimId) ?? claims[0] ?? null
   const selectedCodexFacts = useMemo(
@@ -119,7 +121,7 @@ export function RealResumeStudioPage() {
   }
 
   const exportDraft = async (format: 'html' | 'text') => {
-    if (!selectedDraft?.validationValid) {
+    if (!selectedDraft || issues.length) {
       show('当前版本未通过来源检查，不能导出。', 'warning')
       return
     }
@@ -290,7 +292,7 @@ export function RealResumeStudioPage() {
             >
               {snapshot.resumeDrafts.map((draft) => (
                 <option value={draft.versionId} key={draft.versionId}>
-                  {draft.name} · {draft.validationValid ? '可导出' : '有阻断'}
+                  {draft.name} · {!reviewIssues(draft, snapshot.facts).length ? '可导出' : '有阻断'}
                   {draft.exported ? ' · 已导出过' : ''}
                 </option>
               ))}
@@ -318,12 +320,17 @@ export function RealResumeStudioPage() {
               >
                 ATS 纯文本
               </button>
+              <button
+                type="button"
+                aria-pressed={previewMode === 'trace'}
+                onClick={() => setPreviewMode('trace')}
+              >
+                逐句溯源
+              </button>
             </div>
-            <span data-valid={selectedDraft.validationValid}>
+            <span data-valid={!issues.length}>
               <ShieldCheck aria-hidden="true" size={16} />
-              {selectedDraft.validationValid
-                ? '来源检查通过'
-                : `${selectedDraft.blockingIssues.length} 项阻断`}
+              {!issues.length ? '来源检查通过' : `${issues.length} 项阻断`}
             </span>
           </div>
 
@@ -341,7 +348,14 @@ export function RealResumeStudioPage() {
                   </div>
                   <span>{selectedDraft.name} · 内容锁定版本</span>
                 </header>
-                {previewMode === 'recruiter' ? (
+                {previewMode === 'trace' ? (
+                  <SentenceTrace
+                    key={selectedDraft.versionId}
+                    draft={selectedDraft}
+                    facts={snapshot.facts}
+                    inspect={inspect}
+                  />
+                ) : previewMode === 'recruiter' ? (
                   <div className="resume-sections">
                     {selectedDraft.sections.map((section) => (
                       <section
@@ -390,12 +404,12 @@ export function RealResumeStudioPage() {
             ) : null}
           </div>
 
-          {!selectedDraft.validationValid ? (
+          {issues.length > 0 ? (
             <div className="resume-blocker" role="status">
               <FileWarning aria-hidden="true" size={20} />
               <div>
                 <strong>导出已阻断</strong>
-                <span>{selectedDraft.blockingIssues.join('；') || '版本未通过来源检查。'}</span>
+                <span>{issues.join('；') || '版本未通过来源检查。'}</span>
               </div>
             </div>
           ) : (
@@ -496,7 +510,8 @@ function RealSourceInspector({
   const claim = draft?.sections
     .flatMap((section) => section.claims)
     .find((item) => item.id === claimId)
-  const fact = snapshot?.facts.find((item) => item.revisionId === claim?.revisionId)
+  const check = claim ? provenance(claim, snapshot?.facts ?? []) : null
+  const fact = check?.fact
 
   const approve = async () => {
     if (!draft || !claim) return
@@ -527,8 +542,9 @@ function RealSourceInspector({
     <div className="source-inspector">
       <div className="inspector-summary">
         <span>来源状态</span>
-        <strong>{fact ? '已绑定核验事实' : '缺少事实修订版本'}</strong>
+        <strong>{check?.reason}</strong>
       </div>
+      <p>{claim.text}</p>
       {!fact ? (
         <div className="notice notice--danger">该表述没有可解析的核验事实，不能安全导出。</div>
       ) : null}
@@ -539,6 +555,9 @@ function RealSourceInspector({
             <strong>{fact.claim}</strong>
           </div>
           <StatusBadge tone="success">已核验 · 修订 {fact.revisionId}</StatusBadge>
+          <p>
+            简历 {fact.resumeAllowed ? '允许' : '未授权'} · AI {fact.aiAllowed ? '允许' : '未授权'}
+          </p>
           {claim.originalText && claim.originalText !== claim.text ? (
             <div className="tailoring-rationale">
               <strong>原事实表述</strong>
@@ -561,7 +580,12 @@ function RealSourceInspector({
                 ) : (
                   <Button
                     onClick={() => void approve()}
-                    disabled={realCareer.busy === 'approve-resume-claim'}
+                    disabled={
+                      !fact.resumeAllowed ||
+                      claim.sourceCount === 0 ||
+                      (claim.sourceCount ?? 1) > 1 ||
+                      realCareer.busy === 'approve-resume-claim'
+                    }
                   >
                     {realCareer.busy === 'approve-resume-claim'
                       ? '正在等待系统确认…'
